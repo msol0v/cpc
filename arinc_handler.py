@@ -506,28 +506,11 @@ class ArincWorker(QObject):
 
         @self.registry.label_handler("150")
         def label_150(self, word: int):
-            rate = self._decode_bnr(word, lsb_bit=14, resolution=0.25)
-            raw_data = (word >> 10) & 0x7FFFF
-            # Масштаб как в master: четверть фута в минуту на единицу.
-            print(
-                f'150: скорость ≈ {rate["value"]:.2f} SLFpm; '
-                f'данные={raw_data:05X}H; '
-                f'SDI={rate["sdi"]} SSM={rate["ssm"]:02b}; '
-                f'слово={word:08X}H'
-            )
+            pass
 
         @self.registry.label_handler("152")
         def label_152(self, word: int):
-            pressure_16 = self._decode_bnr(word, lsb_bit=13, resolution=0.03125)
-            pressure_18 = self._decode_bnr(word, lsb_bit=11, resolution=0.008)
-            # В таблице для 152 указаны два формата. mB и hPa численно равны.
-            print(
-                f'152 CABIN_PRESS: '
-                f'16 бит = {pressure_16["value"]:.2f} hPa; '
-                f'18 бит = {pressure_18["value"]:.2f} hPa; '
-                f'SDI={pressure_16["sdi"]} SSM={pressure_16["ssm"]:02b}; '
-                f'слово={word:08X}H'
-            )
+            pass
 
         @self.registry.label_handler("270")
         def label_270(self, word: int):

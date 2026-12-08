@@ -284,12 +284,15 @@ class ServiceUi:
                 ("107", "107₈ · SCRFL"),
                 ("127", "127₈ · SLFE"),
                 ("270", "270₈ · CTR_DISC_STAT"),
+                ("150", "150₈ · Cabin rate"),
+                ("152", "152₈ · CABIN_PRESS"),
                 ("ofv", "RS-422 · OFV"),
             )
         ):
-            grid.addWidget(label(title, 10, True, "#64758d"), 0, i)
+            row, column = divmod(i, 3)
+            grid.addWidget(label(title, 10, True, "#64758d"), row * 2, column)
             value = label("—", 12, True)
-            grid.addWidget(value, 1, i)
+            grid.addWidget(value, row * 2 + 1, column)
             self.output_labels[tag] = value
         ol.addLayout(grid)
         layout.addWidget(outputs)

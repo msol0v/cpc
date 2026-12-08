@@ -1,10 +1,12 @@
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from types import SimpleNamespace
 
 from PyQt5.QtCore import QCoreApplication
 
 from arinc_handler import ArincWorker, base8_to_int
+from main_window import MainWindow
 import uut_encode
 
 
@@ -115,35 +117,54 @@ class ArincInputTests(unittest.TestCase):
 
         self.assertEqual(received, [('107', word)])
 
-    def test_label_152_prints_cabin_pressure_in_hpa(self):
+    def test_label_152_reaches_ui_without_console_output(self):
         worker = ArincWorker('unused')
-        word = int(uut_encode.encode_bnr(
-            0o152, 1013.25, resolution=0.03125, lsb_bit=13,
-            minimum=0, maximum=2048,
-        ), 16)
+        received = []
+        worker.sig_output_word.connect(lambda label, word: received.append((label, word)))
         output = StringIO()
 
         with redirect_stdout(output):
-            worker.call_word_handler(base8_to_int('152'), word)
+            worker.call_word_handler(base8_to_int('152'), 0x07380156)
 
-        self.assertIn('152 CABIN_PRESS: 16 бит = 1013.25 hPa', output.getvalue())
-        self.assertIn('18 бит = ', output.getvalue())
-        self.assertIn(f'слово={word:08X}H', output.getvalue())
+        self.assertEqual(output.getvalue(), '')
+        self.assertEqual(received, [('152', 0x07380156)])
 
-    def test_label_150_prints_trial_rate_and_raw_word(self):
+    def test_labels_150_and_152_are_shown_in_other(self):
+        class ValueLabel:
+            def __init__(self):
+                self.text = ''
+                self.tooltip = ''
+
+            def setText(self, value):
+                self.text = value
+
+            def setToolTip(self, value):
+                self.tooltip = value
+
+        labels = {'150': ValueLabel(), '152': ValueLabel()}
+        window = SimpleNamespace(
+            clock=SimpleNamespace(elapsed=lambda: 0),
+            refresh_activity=lambda: None,
+            arinc_last_rx_ms=None,
+            ui=SimpleNamespace(output_labels=labels),
+        )
+
+        MainWindow.slot_output_word(window, '150', 0x80000116)
+        MainWindow.slot_output_word(window, '152', 0x07380156)
+
+        self.assertEqual(labels['150'].text, '≈ 0.00 SLFpm · SSM 00')
+        self.assertEqual(labels['152'].text, '16: 924.00 · 18: 924.00 hPa · SSM 00')
+        self.assertIn('80000116H', labels['150'].tooltip)
+        self.assertIn('07380156H', labels['152'].tooltip)
+
+    def test_label_150_does_not_print_to_console(self):
         worker = ArincWorker('unused')
-        word = int(uut_encode.encode_bnr(
-            0o150, -123.25, resolution=0.25, lsb_bit=14,
-            minimum=-1000, maximum=1000,
-        ), 16)
         output = StringIO()
 
         with redirect_stdout(output):
-            worker.call_word_handler(base8_to_int('150'), word)
+            worker.call_word_handler(base8_to_int('150'), 0x80000116)
 
-        self.assertIn('скорость ≈ -123.25 SLFpm', output.getvalue())
-        self.assertIn(f'данные={(word >> 10) & 0x7FFFF:05X}H', output.getvalue())
-        self.assertIn(f'слово={word:08X}H', output.getvalue())
+        self.assertEqual(output.getvalue(), '')
 
 
 if __name__ == '__main__':

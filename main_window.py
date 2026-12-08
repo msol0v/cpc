@@ -212,6 +212,17 @@ class MainWindow(QtWidgets.QMainWindow):
         elif label_octal in ('107', '127'):
             decoded = ArincWorker._decode_bnr(word, lsb_bit=13, resolution=1.0)
             self.ui.output_labels[label_octal].setText(f'{decoded["value"]:,.0f} ft · SSM {decoded["ssm"]:02b}')
+        elif label_octal == '150':
+            decoded = ArincWorker._decode_bnr(word, lsb_bit=14, resolution=0.25)
+            self.ui.output_labels['150'].setText(f'≈ {decoded["value"]:.2f} SLFpm · SSM {decoded["ssm"]:02b}')
+            self.ui.output_labels['150'].setToolTip(f'Пробная расшифровка · слово {word:08X}H')
+        elif label_octal == '152':
+            pressure_16 = ArincWorker._decode_bnr(word, lsb_bit=13, resolution=0.03125)
+            pressure_18 = ArincWorker._decode_bnr(word, lsb_bit=11, resolution=1 / 128)
+            self.ui.output_labels['152'].setText(
+                f'16: {pressure_16["value"]:.2f} · 18: {pressure_18["value"]:.2f} hPa · SSM {pressure_16["ssm"]:02b}'
+            )
+            self.ui.output_labels['152'].setToolTip(f'Слово {word:08X}H')
         elif label_octal == '270':
             self.ui.output_labels['270'].setText(f'{(word >> 10) & 0x7FFFF:05X}H · SSM {(word >> 29) & 3:02b}')
 

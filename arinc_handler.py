@@ -506,8 +506,15 @@ class ArincWorker(QObject):
 
         @self.registry.label_handler("150")
         def label_150(self, word: int):
-            result = self._decode_bnr_raw(word)
-            # Получили BNR-параметр label 150; масштаб нужно взять из ARINC ICD.
+            rate = self._decode_bnr(word, lsb_bit=14, resolution=0.25)
+            raw_data = (word >> 10) & 0x7FFFF
+            # Масштаб как в master: четверть фута в минуту на единицу.
+            print(
+                f'150: скорость ≈ {rate["value"]:.2f} SLFpm; '
+                f'данные={raw_data:05X}H; '
+                f'SDI={rate["sdi"]} SSM={rate["ssm"]:02b}; '
+                f'слово={word:08X}H'
+            )
 
         @self.registry.label_handler("152")
         def label_152(self, word: int):

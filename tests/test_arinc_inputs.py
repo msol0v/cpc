@@ -130,6 +130,21 @@ class ArincInputTests(unittest.TestCase):
         self.assertIn('18 бит = ', output.getvalue())
         self.assertIn(f'слово={word:08X}H', output.getvalue())
 
+    def test_label_150_prints_trial_rate_and_raw_word(self):
+        worker = ArincWorker('unused')
+        word = int(uut_encode.encode_bnr(
+            0o150, -123.25, resolution=0.25, lsb_bit=14,
+            minimum=-1000, maximum=1000,
+        ), 16)
+        output = StringIO()
+
+        with redirect_stdout(output):
+            worker.call_word_handler(base8_to_int('150'), word)
+
+        self.assertIn('скорость ≈ -123.25 SLFpm', output.getvalue())
+        self.assertIn(f'данные={(word >> 10) & 0x7FFFF:05X}H', output.getvalue())
+        self.assertIn(f'слово={word:08X}H', output.getvalue())
+
 
 if __name__ == '__main__':
     unittest.main()

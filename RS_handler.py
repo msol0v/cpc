@@ -705,7 +705,8 @@ class RsWorker(QObject):
                     if not 0x20 <= value <= 0x7E:
                         raise ValueError(f'Invalid ASCII in {name} at {byte_address:04X}H')
                     chars.append(chr(value))
-                return ''.join(chars)
+                # Символы в памяти идут в обратном порядке.
+                return ''.join(reversed(chars))
 
             link = read_ascii_parameter(self.NVM_SOFTWARE_LINK_NUMBER_OFFSET, 'SW_LINK_NUMBER')
             issue = read_ascii_parameter(self.NVM_SOFTWARE_ISSUE_NUMBER_OFFSET, 'SW_ISSUE_NUMBER')

@@ -140,9 +140,9 @@ class FaultBufferAddressTests(unittest.TestCase):
             0x299E: 'C600',
             0x299C: 'C610',
             0x2A1E: 'C620',
-            0xC620: 'ABB2',
+            0xC620: 'C8F0',
         }
-        bytes_ = {0xC600: '41', 0xC601: '44', 0xC610: '30', 0xC611: '36'}
+        bytes_ = {0xC600: '43', 0xC601: '41', 0xC610: '36', 0xC611: '30'}
 
         def read_word(address, priority=50):
             word_addresses.append(address)
@@ -159,7 +159,7 @@ class FaultBufferAddressTests(unittest.TestCase):
 
         worker.slot_read_software_identity()
 
-        self.assertEqual(results, [('AD', '06', 'ABB2H')])
+        self.assertEqual(results, [('AC', '06', 'C8F0H')])
         self.assertEqual(word_addresses, [
             0x2084, 0x299E, 0x2084, 0x299C, 0x2084, 0x2A1E, 0xC620,
         ])

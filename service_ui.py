@@ -239,6 +239,23 @@ class ServiceUi:
         al.addLayout(row)
         layout.addWidget(activity)
 
+        software, sl = card("Software identification")
+        identity = QGridLayout()
+        self.software_identity = {}
+        for column, (key, title) in enumerate(
+            (
+                ("link", "SW_LINK_NUMBER"),
+                ("issue", "SW_ISSUE_NUMBER"),
+                ("crc", "Software CRC Checksum"),
+            )
+        ):
+            identity.addWidget(label(title, 9, True, "#64758d"), 0, column)
+            value = label("—", 11, True)
+            identity.addWidget(value, 1, column)
+            self.software_identity[key] = value
+        sl.addLayout(identity)
+        layout.addWidget(software)
+
         pair = QHBoxLayout()
         pair.setSpacing(12)
         self.disc_tables = {}
@@ -349,6 +366,20 @@ class ServiceUi:
         dl.addWidget(self.open_record)
         body.addWidget(details, 2)
         layout.addLayout(body, 1)
+
+        etc, el = card("Elapsed Time Counter")
+        etc_row = QHBoxLayout()
+        self.etc_value = QLineEdit()
+        self.etc_value.setReadOnly(True)
+        self.etc_value.setPlaceholderText("32-bit HEX value")
+        self.etc_value.setMaximumWidth(160)
+        etc_row.addWidget(self.etc_value)
+        self.read_etc = AnimatedButton("Read ETC")
+        etc_row.addWidget(self.read_etc)
+        self.etc_status = label("Not read", 10, color="#6b7d95")
+        etc_row.addWidget(self.etc_status, 1)
+        el.addLayout(etc_row)
+        layout.addWidget(etc)
 
         tools = QHBoxLayout()
         read, rl = card("Manual NVM read")

@@ -102,6 +102,82 @@ class FaultBufferAddressTests(unittest.TestCase):
         self.assertEqual(byte_addresses, list(range(0xC559, 0xC559 + 14)))
         self.assertEqual(matrices, [0x0E])
 
+    def test_etc_read_follows_parameter_pointer_and_reads_two_words(self):
+        worker = RsWorker()
+        addresses = []
+        replies = {0x2084: '299C', 0x29A8: 'C560', 0xC560: '1234', 0xC562: 'ABCD'}
+
+        def read_word(address, priority=50):
+            addresses.append(address)
+            return replies[address]
+
+        worker.handler.read_word = read_word
+        results = []
+        worker.sig_etc_result.connect(lambda *args: results.append(args))
+
+        worker.slot_read_etc()
+
+        self.assertEqual(addresses, [0x2084, 0x29A8, 0xC560, 0xC562])
+        self.assertEqual(results, [(0xC560, 0x1234, 0xABCD)])
+
+    def test_etc_read_reports_missing_high_word(self):
+        worker = RsWorker()
+        replies = {0x2084: '299C', 0x29A8: 'C560', 0xC560: '1234'}
+        worker.handler.read_word = lambda address, priority=50: replies.get(address)
+        errors = []
+        worker.sig_etc_error.connect(errors.append)
+
+        worker.slot_read_etc()
+
+        self.assertEqual(errors, ['No reply for ETC word at C562H'])
+
+    def test_software_identity_follows_three_parameter_pointers(self):
+        worker = RsWorker()
+        word_addresses = []
+        byte_addresses = []
+        words = {
+            0x2084: '299C',
+            0x299E: 'C600',
+            0x299C: 'C610',
+            0x2A1E: 'C620',
+            0xC620: 'ABB2',
+        }
+        bytes_ = {0xC600: '41', 0xC601: '44', 0xC610: '30', 0xC611: '36'}
+
+        def read_word(address, priority=50):
+            word_addresses.append(address)
+            return words[address]
+
+        def read_byte(address, priority=50):
+            byte_addresses.append(address)
+            return bytes_[address]
+
+        worker.handler.read_word = read_word
+        worker.handler.read_byte = read_byte
+        results = []
+        worker.sig_software_identity.connect(lambda *args: results.append(args))
+
+        worker.slot_read_software_identity()
+
+        self.assertEqual(results, [('AD', '06', 'ABB2H')])
+        self.assertEqual(word_addresses, [
+            0x2084, 0x299E, 0x2084, 0x299C, 0x2084, 0x2A1E, 0xC620,
+        ])
+        self.assertEqual(byte_addresses, [0xC600, 0xC601, 0xC610, 0xC611])
+
+    def test_software_identity_reports_unreadable_ascii(self):
+        worker = RsWorker()
+        worker.handler.read_word = lambda address, priority=50: {
+            0x2084: '299C', 0x299E: 'C600',
+        }[address]
+        worker.handler.read_byte = lambda address, priority=50: None
+        errors = []
+        worker.sig_software_identity_error.connect(errors.append)
+
+        worker.slot_read_software_identity()
+
+        self.assertEqual(errors, ['No reply for SW_LINK_NUMBER at C600H'])
+
     def test_nvm_export_uses_physical_addresses(self):
         book = build_nvm_workbook(['FF', '0E', '2F'] + ['00'] * 45)
         sheet = book['NVM raw']

@@ -31,6 +31,8 @@ class MainWindow(QtWidgets.QMainWindow):
     sig_connect_rs_port = pyqtSignal(str)
     sig_change_ofv = pyqtSignal(bool, bool, int)
     sig_r_nvram = pyqtSignal(bool, int)
+    sig_read_etc = pyqtSignal()
+    sig_read_software_identity = pyqtSignal()
     sig_w_nvram = pyqtSignal(bool, int, int)
     sig_change_uut_in_words = pyqtSignal(dict)
     sig_refresh_bite = pyqtSignal()
@@ -43,8 +45,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.bite_matrix = None
         self.arinc_last_rx_ms = None
         self.rs_last_rx_ms = None
+        self._software_identity_requested = False
         self.clock = QtCore.QElapsedTimer()
         self.clock.start()
+        self.software_identity_timer = QTimer(self)
+        self.software_identity_timer.setSingleShot(True)
+        self.software_identity_timer.setInterval(1000)
+        self.software_identity_timer.timeout.connect(self.request_software_identity)
 
         self.ports_path = os.path.join(BASE_DIR, 'ports.json')
         try:
@@ -85,10 +92,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rs_thread.started.connect(self.rs_handler.start)
         self.sig_connect_rs_port.connect(self.rs_handler.slot_connect_port)
         self.sig_r_nvram.connect(self.rs_handler.slot_read)
+        self.sig_read_etc.connect(self.rs_handler.slot_read_etc)
+        self.sig_read_software_identity.connect(self.rs_handler.slot_read_software_identity)
         self.sig_w_nvram.connect(self.rs_handler.slot_write)
         self.sig_change_ofv.connect(self.rs_handler.slot_bite_change)
         self.sig_refresh_bite.connect(self.rs_handler.poll_bite_matrix)
         self.rs_handler.sig_rw_reply.connect(self.slot_rw_reply)
+        self.rs_handler.sig_etc_result.connect(self.show_etc)
+        self.rs_handler.sig_etc_error.connect(self.show_etc_error)
+        self.rs_handler.sig_software_identity.connect(self.show_software_identity)
+        self.rs_handler.sig_software_identity_error.connect(self.show_software_identity_error)
         self.rs_handler.sig_bite_matrix.connect(self.show_bite_matrix)
         self.rs_handler.sig_bite_unavailable.connect(self.show_bite_unavailable)
         self.rs_handler.sig_progress_read_buffs.connect(self.slot_read_progress)
@@ -112,6 +125,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.buffer_fields.cellDoubleClicked.connect(self.open_buffer_field)
         self.ui.open_record.clicked.connect(self.open_selected_record)
         self.ui.read_button.clicked.connect(self.read_manual)
+        self.ui.read_etc.clicked.connect(self.read_etc)
         self.ui.write_button.clicked.connect(self.write_manual)
         self.ui.reset_defaults.clicked.connect(self.restore_defaults)
         self.ui.send_ofv.clicked.connect(self.send_ofv)
@@ -215,8 +229,43 @@ class MainWindow(QtWidgets.QMainWindow):
 
     @pyqtSlot(bytes)
     def slot_rs_packet(self, _packet):
-        self.rs_last_rx_ms = self.clock.elapsed()
+        now = self.clock.elapsed()
+        if self.rs_last_rx_ms is None or now - self.rs_last_rx_ms >= 3000:
+            self.clear_software_identity()
+        self.rs_last_rx_ms = now
+        if not self._software_identity_requested and not self.software_identity_timer.isActive():
+            self.ui.software_identity_status.setText('Reading in 1 second…')
+            self.software_identity_timer.start()
         self.refresh_activity()
+
+    def clear_software_identity(self):
+        self.software_identity_timer.stop()
+        self._software_identity_requested = False
+        for value in self.ui.software_identity.values():
+            value.setText('—')
+        self.ui.software_identity_status.setText('Waiting for RS-422')
+
+    def request_software_identity(self):
+        if self.rs_last_rx_ms is None or self.clock.elapsed() - self.rs_last_rx_ms >= 3000:
+            self.clear_software_identity()
+            return
+        self._software_identity_requested = True
+        self.ui.software_identity_status.setText('Reading software identity…')
+        self.sig_read_software_identity.emit()
+
+    @pyqtSlot(str, str, str)
+    def show_software_identity(self, link, issue, crc):
+        if not self._software_identity_requested:
+            return
+        for key, value in (('link', link), ('issue', issue), ('crc', crc)):
+            self.ui.software_identity[key].setText(value)
+        self.ui.software_identity_status.setText('Read over RS-422')
+
+    @pyqtSlot(str)
+    def show_software_identity_error(self, message):
+        if not self._software_identity_requested:
+            return
+        self.ui.software_identity_status.setText(f'Read failed: {message}')
 
     @pyqtSlot(str)
     def slot_rs_port_opened(self, name):
@@ -232,6 +281,9 @@ class MainWindow(QtWidgets.QMainWindow):
         now = self.clock.elapsed()
         arinc_on = self.arinc_last_rx_ms is not None and now - self.arinc_last_rx_ms < 2000
         rs_on = self.rs_last_rx_ms is not None and now - self.rs_last_rx_ms < 3000
+        if not rs_on and self.rs_last_rx_ms is not None:
+            self.rs_last_rx_ms = None
+            self.clear_software_identity()
         self.ui.arinc_activity.setText('●  ARINC 429  ·  RECEIVING' if arinc_on else '○  ARINC 429  ·  NO OUTPUT')
         self.ui.rs_activity.setText('●  RS-422  ·  ACTIVE' if rs_on else '○  RS-422  ·  NO RESPONSE')
         self.ui.arinc_activity.setStyleSheet(f'color: {"#16805d" if arinc_on else "#a45c25"};')
@@ -275,6 +327,28 @@ class MainWindow(QtWidgets.QMainWindow):
         if address is not None:
             self.ui.read_reply.clear()
             self.sig_r_nvram.emit(self.ui.read_mode.currentIndex() == 0, address)
+
+    def read_etc(self):
+        self.ui.etc_value.clear()
+        self.ui.etc_status.setText('Reading…')
+        self.ui.read_etc.setEnabled(False)
+        self.sig_read_etc.emit()
+
+    @pyqtSlot(int, int, int)
+    def show_etc(self, address, low, high):
+        value = (high << 16) | low
+        self.ui.etc_value.setText(f'{value:08X}H')
+        self.ui.etc_value.setToolTip(f'Address {address:04X}H · LOW {low:04X}H · HIGH {high:04X}H')
+        self.ui.etc_status.setText('NVM not initialized' if value == 0xFFFFFFFF else 'Read successfully')
+        self.ui.read_etc.setEnabled(True)
+        self.rs_last_rx_ms = self.clock.elapsed()
+
+    @pyqtSlot(str)
+    def show_etc_error(self, message):
+        self.ui.etc_value.clear()
+        self.ui.etc_value.setToolTip('')
+        self.ui.etc_status.setText(f'Read failed: {message}')
+        self.ui.read_etc.setEnabled(True)
 
     def write_manual(self):
         address = self._hex_input(self.ui.write_address, 0xFFFF, 'Address')
@@ -432,6 +506,8 @@ class MainWindow(QtWidgets.QMainWindow):
         name = self.ui.rs_port_select.currentData()
         if not name:
             return
+        self.clear_software_identity()
+        self.rs_last_rx_ms = None
         self._pending_rs_port = name
         self.ui.port_message.setText(f'Opening RS-422 on {name}...')
         self.sig_connect_rs_port.emit(name)
@@ -467,6 +543,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     @pyqtSlot()
     def slot_rs_port_closed(self):
+        self.clear_software_identity()
+        self.rs_last_rx_ms = None
         self.ui.rs_connection.setText(f'○  RS-422  ·  {self.rs_port_name or "not set"} · offline')
         self.ui.rs_connection.setStyleSheet('color: #cbd8e9;')
 

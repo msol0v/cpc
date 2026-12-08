@@ -430,6 +430,10 @@ class RsWorker(QObject):
 
     sig_send_consts = pyqtSignal(dict)
     sig_rw_reply = pyqtSignal(int, str)
+    sig_etc_result = pyqtSignal(int, int, int)
+    sig_etc_error = pyqtSignal(str)
+    sig_software_identity = pyqtSignal(str, str, str)
+    sig_software_identity_error = pyqtSignal(str)
     sig_bite_matrix = pyqtSignal(object)
     sig_bite_unavailable = pyqtSignal(str)
     sig_show_fbuffs = pyqtSignal(list)
@@ -660,6 +664,67 @@ class RsWorker(QObject):
         else:
             reply = self.handler.read_word(addr)
         self.sig_rw_reply.emit(0, reply or '')
+
+    @pyqtSlot()
+    def slot_read_etc(self):
+        try:
+            if self._fb_in_progress:
+                raise RuntimeError('Wait until fault buffer readout completes')
+            address = self.find_parameter_address(self.NVM_ELAPSED_TIME_COUNTER_OFFSET)
+            if not 0 <= address <= 0xFFFD:
+                raise ValueError(f'ETC address is outside word range: {address:04X}H')
+
+            words = []
+            for word_address in (address, address + 2):
+                reply = self.handler.read_word(word_address)
+                if not reply:
+                    raise RuntimeError(f'No reply for ETC word at {word_address:04X}H')
+                word = int(reply, 16)
+                if not 0 <= word <= 0xFFFF:
+                    raise ValueError(f'Invalid ETC word at {word_address:04X}H')
+                words.append(word)
+
+            low, high = words
+            self.sig_etc_result.emit(address, low, high)
+        except (RuntimeError, ValueError) as exc:
+            self.sig_etc_error.emit(str(exc))
+
+    @pyqtSlot()
+    def slot_read_software_identity(self):
+        try:
+            def read_ascii_parameter(offset, name):
+                address = self.find_parameter_address(offset, priority=20)
+                if not 0 <= address <= 0xFFFE:
+                    raise ValueError(f'{name} address is outside byte range: {address:04X}H')
+                chars = []
+                for byte_address in (address, address + 1):
+                    reply = self.handler.read_byte(byte_address, priority=20)
+                    if not reply:
+                        raise RuntimeError(f'No reply for {name} at {byte_address:04X}H')
+                    value = int(reply, 16)
+                    if not 0x20 <= value <= 0x7E:
+                        raise ValueError(f'Invalid ASCII in {name} at {byte_address:04X}H')
+                    chars.append(chr(value))
+                return ''.join(chars)
+
+            link = read_ascii_parameter(self.NVM_SOFTWARE_LINK_NUMBER_OFFSET, 'SW_LINK_NUMBER')
+            issue = read_ascii_parameter(self.NVM_SOFTWARE_ISSUE_NUMBER_OFFSET, 'SW_ISSUE_NUMBER')
+            if not issue.isdigit():
+                raise ValueError(f'Invalid SW_ISSUE_NUMBER: {issue!r}')
+
+            crc_address = self.find_parameter_address(
+                self.NVM_SOFTWARE_CRC_CHECKSUM_OFFSET, priority=20
+            )
+            crc_reply = self.handler.read_word(crc_address, priority=20)
+            if not crc_reply:
+                raise RuntimeError(f'No reply for Software CRC at {crc_address:04X}H')
+            crc = int(crc_reply, 16)
+            if not 0 <= crc <= 0xFFFF:
+                raise ValueError(f'Invalid Software CRC at {crc_address:04X}H')
+
+            self.sig_software_identity.emit(link, issue, f'{crc:04X}H')
+        except (RuntimeError, ValueError) as exc:
+            self.sig_software_identity_error.emit(str(exc))
 
     @pyqtSlot(bool, int, int)
     def slot_write(self, state, addr, data):

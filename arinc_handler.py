@@ -511,8 +511,16 @@ class ArincWorker(QObject):
 
         @self.registry.label_handler("152")
         def label_152(self, word: int):
-            result = self._decode_bnr_raw(word)
-            # Получили BNR-параметр label 152; масштаб нужно взять из ARINC ICD.
+            pressure_16 = self._decode_bnr(word, lsb_bit=13, resolution=0.03125)
+            pressure_18 = self._decode_bnr(word, lsb_bit=11, resolution=0.008)
+            # В таблице для 152 указаны два формата. mB и hPa численно равны.
+            print(
+                f'152 CABIN_PRESS: '
+                f'16 бит = {pressure_16["value"]:.2f} hPa; '
+                f'18 бит = {pressure_18["value"]:.2f} hPa; '
+                f'SDI={pressure_16["sdi"]} SSM={pressure_16["ssm"]:02b}; '
+                f'слово={word:08X}H'
+            )
 
         @self.registry.label_handler("270")
         def label_270(self, word: int):

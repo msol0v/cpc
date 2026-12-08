@@ -1,4 +1,6 @@
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
 from PyQt5.QtCore import QCoreApplication
 
@@ -112,6 +114,21 @@ class ArincInputTests(unittest.TestCase):
         worker.call_word_handler(base8_to_int('107'), word)
 
         self.assertEqual(received, [('107', word)])
+
+    def test_label_152_prints_cabin_pressure_in_hpa(self):
+        worker = ArincWorker('unused')
+        word = int(uut_encode.encode_bnr(
+            0o152, 1013.25, resolution=0.03125, lsb_bit=13,
+            minimum=0, maximum=2048,
+        ), 16)
+        output = StringIO()
+
+        with redirect_stdout(output):
+            worker.call_word_handler(base8_to_int('152'), word)
+
+        self.assertIn('152 CABIN_PRESS: 16 бит = 1013.25 hPa', output.getvalue())
+        self.assertIn('18 бит = ', output.getvalue())
+        self.assertIn(f'слово={word:08X}H', output.getvalue())
 
 
 if __name__ == '__main__':

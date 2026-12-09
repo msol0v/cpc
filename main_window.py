@@ -217,12 +217,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ui.output_labels['150'].setText(f'≈ {decoded["value"]:.2f} SLFpm · SSM {decoded["ssm"]:02b}')
             self.ui.output_labels['150'].setToolTip(f'Пробная расшифровка · слово {word:08X}H')
         elif label_octal == '152':
-            pressure_16 = ArincWorker._decode_bnr(word, lsb_bit=13, resolution=0.03125)
-            pressure_18 = ArincWorker._decode_bnr(word, lsb_bit=11, resolution=1 / 128)
-            self.ui.output_labels['152'].setText(
-                f'16: {pressure_16["value"]:.2f} · 18: {pressure_18["value"]:.2f} hPa · SSM {pressure_16["ssm"]:02b}'
+            pressure = ArincWorker._decode_bnr(word, lsb_bit=11, resolution=1 / 128)
+            self.ui.output_labels['152'].setText(f'{pressure["value"]:.2f} hPa')
+            self.ui.output_labels['152'].setToolTip(
+                f'ARINC word {word:08X}H · SSM {pressure["ssm"]:02b}'
             )
-            self.ui.output_labels['152'].setToolTip(f'Слово {word:08X}H')
         elif label_octal == '270':
             self.ui.output_labels['270'].setText(f'{(word >> 10) & 0x7FFFF:05X}H · SSM {(word >> 29) & 3:02b}')
 
@@ -245,7 +244,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.clear_software_identity()
         self.rs_last_rx_ms = now
         if not self._software_identity_requested and not self.software_identity_timer.isActive():
-            self.ui.software_identity_status.setText('Reading in 1 second…')
             self.software_identity_timer.start()
         self.refresh_activity()
 
@@ -254,14 +252,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._software_identity_requested = False
         for value in self.ui.software_identity.values():
             value.setText('—')
-        self.ui.software_identity_status.setText('Waiting for RS-422')
+            value.setToolTip('')
 
     def request_software_identity(self):
         if self.rs_last_rx_ms is None or self.clock.elapsed() - self.rs_last_rx_ms >= 3000:
             self.clear_software_identity()
             return
         self._software_identity_requested = True
-        self.ui.software_identity_status.setText('Reading software identity…')
         self.sig_read_software_identity.emit()
 
     @pyqtSlot(str, str, str)
@@ -270,13 +267,15 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         for key, value in (('link', link), ('issue', issue), ('crc', crc)):
             self.ui.software_identity[key].setText(value)
-        self.ui.software_identity_status.setText('Read over RS-422')
+            self.ui.software_identity[key].setToolTip('')
 
     @pyqtSlot(str)
     def show_software_identity_error(self, message):
         if not self._software_identity_requested:
             return
-        self.ui.software_identity_status.setText(f'Read failed: {message}')
+        for value in self.ui.software_identity.values():
+            value.setText('—')
+            value.setToolTip(f'Read failed: {message}')
 
     @pyqtSlot(str)
     def slot_rs_port_opened(self, name):

@@ -4,6 +4,7 @@ from PyQt5.QtCore import QEasingCurve, QPropertyAnimation, Qt, pyqtProperty
 from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QFrame,
     QGridLayout,
@@ -436,11 +437,32 @@ class ServiceUi:
         )
         body = QHBoxLayout()
         inputs, il = card("ARINC 429 · UUT inputs")
-        il.addWidget(label("Current transmitted default words", 10, color="#6b7d95"))
-        self.input_table = table(("LABEL₈", "WORD HEX"), 1)
-        il.addWidget(self.input_table, 1)
+        il.addWidget(label("Double-click VALUE, then apply the complete input set", 10,
+                           color="#6b7d95"))
+        self.input_table = table(("LABEL₈", "PARAMETER", "VALUE", "UNIT", "WORD HEX"), 1)
+        self.input_table.setSelectionBehavior(QAbstractItemView.SelectItems)
+        self.input_table.setEditTriggers(
+            QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
+        )
+        self.input_table.setFixedHeight(320)
+        il.addWidget(self.input_table)
+        panel_row = QHBoxLayout()
+        panel_row.addWidget(label("271₈ · PNL_FLT mask is hexadecimal; bit 27 selects AUTO", 9,
+                                  color="#6b7d95"))
+        self.panel_auto_selected = QCheckBox("AUTO selected")
+        self.panel_auto_selected.setChecked(True)
+        panel_row.addWidget(self.panel_auto_selected)
+        il.addLayout(panel_row)
+        buttons = QHBoxLayout()
+        self.apply_inputs = AnimatedButton("Apply ARINC inputs")
+        self.apply_inputs.setObjectName("primary")
+        buttons.addWidget(self.apply_inputs)
         self.reset_defaults = AnimatedButton("Restore default inputs and OFV state")
-        il.addWidget(self.reset_defaults)
+        buttons.addWidget(self.reset_defaults)
+        il.addLayout(buttons)
+        self.input_message = label("", 9, color="#6b7d95")
+        il.addWidget(self.input_message)
+        il.addStretch()
         body.addWidget(inputs, 3)
         ofv, ol = card("OFV · RS-422")
         form = QGridLayout()

@@ -62,6 +62,60 @@ class ArincInputTests(unittest.TestCase):
         self.assertEqual((word >> 26) & 1, 1)
         self.assertEqual((word >> 29) & 0x03, 0)
 
+    def test_editing_input_values_applies_complete_set_atomically(self):
+        class Item:
+            def __init__(self, value):
+                self.value = value
+
+            def text(self):
+                return self.value
+
+            def setText(self, value):
+                self.value = value
+
+        defaults = uut_encode.default_uut_in_words()
+        rows = [
+            [Item(value) for value in (
+                field.label, field.name, f'{field.default:g}', field.unit,
+                defaults[field.label],
+            )]
+            for field in uut_encode.INPUT_FIELDS
+        ]
+        rows.append([Item(value) for value in ('271', 'PNL_FLT', '00A5', 'HEX', defaults['271'])])
+        rows[6][2].setText('36000')
+        rows[7][2].setText('14500')
+        selected = []
+        table = SimpleNamespace(
+            item=lambda row, column: rows[row][column],
+            blockSignals=lambda state: False,
+            setCurrentCell=lambda row, column: selected.append((row, column)),
+        )
+        message = SimpleNamespace(setText=lambda value: None, setStyleSheet=lambda value: None)
+        transmitted = []
+        window = SimpleNamespace(
+            ui=SimpleNamespace(
+                input_table=table,
+                panel_auto_selected=SimpleNamespace(isChecked=lambda: False),
+                input_message=message,
+            ),
+            sig_change_uut_in_words=SimpleNamespace(emit=transmitted.append),
+        )
+
+        MainWindow.apply_inputs(window)
+
+        self.assertEqual(len(transmitted), 1)
+        self.assertEqual(set(transmitted[0]), set(defaults))
+        self.assertEqual(rows[6][4].text(), uut_encode.encode_107(36000))
+        self.assertEqual(rows[7][4].text(), uut_encode.encode_127(14500))
+        panel = int(transmitted[0]['271'], 16)
+        self.assertEqual((panel >> 10) & 0xFFFF, 0x00A5)
+        self.assertEqual((panel >> 26) & 1, 0)
+
+        rows[3][2].setText('1000')
+        MainWindow.apply_inputs(window)
+        self.assertEqual(len(transmitted), 1)
+        self.assertEqual(selected, [(3, 2)])
+
     def test_timers_send_each_required_word_once(self):
         worker = ArincWorker('unused')
         self.assertEqual(worker.timer_50ms.interval(), 50)

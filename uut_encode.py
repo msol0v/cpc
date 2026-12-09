@@ -1,4 +1,7 @@
-"""Кодирование входных ARINC 429 слов для CPC 7121-19971-01AC."""
+"""Кодирование входных ARINC 429 слов для CPC по CMM 21-33-21."""
+
+from dataclasses import dataclass
+from typing import Callable
 
 
 def _reverse_label(label_octal: int) -> int:
@@ -88,7 +91,7 @@ def encode_107(scrfl_ft: float) -> str:
 
 def encode_127(slfe_ft: float) -> str:
     return encode_bnr(0o127, slfe_ft, resolution=1.0, lsb_bit=13,
-                      minimum=-1000, maximum=14000)
+                      minimum=-1000, maximum=14500)
 
 
 def encode_271(panel_fault_bits: int = 0, auto_selected: bool = True, sdi: int = 0) -> str:
@@ -106,16 +109,32 @@ def encode_271(panel_fault_bits: int = 0, auto_selected: bool = True, sdi: int =
     return _format_word(word)
 
 
+@dataclass(frozen=True)
+class InputField:
+    label: str
+    name: str
+    unit: str
+    default: float
+    encode: Callable[[float], str]
+    lsb_bit: int
+    resolution: float
+    minimum: float
+    maximum: float
+
+
+INPUT_FIELDS = (
+    InputField('203', 'PALT', 'ft', 8192, encode_203, 12, 1.0, -2000, 50000),
+    InputField('204', 'CPALT1', 'ft', 7680, encode_204, 12, 1.0, -2000, 50000),
+    InputField('220', 'CPALT2', 'ft', 7682, encode_220, 12, 1.0, -2000, 50000),
+    InputField('206', 'CAS', 'kt', 50, encode_206, 15, 0.0625, 45, 450),
+    InputField('346', 'N1', '% RPM', 21, encode_346, 15, 0.015, 0, 123.2),
+    InputField('344', 'N2', '% RPM', 60, encode_344, 15, 0.015, 0, 123.2),
+    InputField('107', 'SCRFL', 'ft', 35000, encode_107, 13, 1.0, -1000, 42000),
+    InputField('127', 'SLFE', 'ft', 2000, encode_127, 13, 1.0, -1000, 14500),
+)
+
+
 def default_uut_in_words() -> dict[str, str]:
-    """Набор Default Setup из CMM 21-33-20, страницы 1033-1034."""
-    return {
-        '203': encode_203(8192),
-        '204': encode_204(7680),
-        '220': encode_220(7682),
-        '206': encode_206(50),
-        '346': encode_346(21),
-        '344': encode_344(60),
-        '107': encode_107(35000),
-        '127': encode_127(2000),
-        '271': encode_271(),
-    }
+    """Набор Default Setup из CMM 21-33-21, страницы 1039-1040."""
+    return {**{field.label: field.encode(field.default) for field in INPUT_FIELDS},
+            '271': encode_271()}

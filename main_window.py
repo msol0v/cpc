@@ -1,6 +1,7 @@
 """Главное окно стенда CPC для CMM 21-33-21."""
 
 import json
+import math
 import os
 
 from PyQt5 import QtCore, QtWidgets
@@ -128,6 +129,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.read_etc.clicked.connect(self.read_etc)
         self.ui.write_button.clicked.connect(self.write_manual)
         self.ui.reset_defaults.clicked.connect(self.restore_defaults)
+        self.ui.apply_inputs.clicked.connect(self.apply_inputs)
+        self.ui.input_table.itemChanged.connect(self.mark_inputs_pending)
+        self.ui.panel_auto_selected.toggled.connect(self.mark_inputs_pending)
         self.ui.send_ofv.clicked.connect(self.send_ofv)
 
         self._build_bite_rows()
@@ -301,15 +305,89 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def restore_defaults(self):
         words = uut_encode.default_uut_in_words()
-        self.ui.input_table.setRowCount(len(words))
-        for row, (label_octal, value) in enumerate(words.items()):
-            self.ui.input_table.setItem(row, 0, QTableWidgetItem(label_octal))
-            self.ui.input_table.setItem(row, 1, QTableWidgetItem(value))
+        table = self.ui.input_table
+        previous = table.blockSignals(True)
+        table.setRowCount(len(uut_encode.INPUT_FIELDS) + 1)
+        for row, field in enumerate(uut_encode.INPUT_FIELDS):
+            self._set_input_row(row, field.label, field.name,
+                                f'{field.default:g}', field.unit, words[field.label])
+            table.item(row, 2).setToolTip(
+                f'{field.minimum:g} to {field.maximum:g} {field.unit}'
+            )
+        self._set_input_row(len(uut_encode.INPUT_FIELDS), '271', 'PNL_FLT',
+                            '0000', 'HEX', words['271'])
+        table.item(len(uut_encode.INPUT_FIELDS), 2).setToolTip('0000 to FFFF hexadecimal')
+        table.blockSignals(previous)
+        self.ui.panel_auto_selected.setChecked(True)
+        self.ui.input_message.setText('Default ARINC inputs applied')
+        self.ui.input_message.setStyleSheet('color: #16805d;')
         self.sig_change_uut_in_words.emit(words)
         self.ui.ofv_position.setText('50')
         self.ui.ofv_state.setCurrentIndex(1)
         self.ui.ofv_bite.setCurrentIndex(0)
         self.send_ofv()
+
+    def _set_input_row(self, row, label, name, value, unit, word):
+        for column, text in enumerate((label, name, value, unit, word)):
+            item = QTableWidgetItem(text)
+            if column != 2:
+                item.setFlags(item.flags() & ~QtCore.Qt.ItemIsEditable)
+            self.ui.input_table.setItem(row, column, item)
+
+    def mark_inputs_pending(self, *_):
+        self.ui.input_message.setText('Changes pending · press Apply ARINC inputs')
+        self.ui.input_message.setStyleSheet('color: #a45c25;')
+
+    def apply_inputs(self):
+        table = self.ui.input_table
+        words = {}
+        normalized = {}
+        for row, field in enumerate(uut_encode.INPUT_FIELDS):
+            raw = table.item(row, 2).text().strip().replace(',', '.')
+            try:
+                value = float(raw)
+                if not math.isfinite(value) or field.unit == 'ft' and not value.is_integer():
+                    raise ValueError('enter a finite number; feet must be whole numbers')
+                words[field.label] = field.encode(value)
+                actual = ArincWorker._decode_bnr(
+                    int(words[field.label], 16), field.lsb_bit, field.resolution
+                )['value']
+                normalized[field.label] = (
+                    f'{actual:.0f}' if field.unit == 'ft' else
+                    f'{actual:.4f}'.rstrip('0').rstrip('.')
+                )
+            except ValueError as exc:
+                self.ui.input_message.setText(
+                    f'{field.label}₈ · {field.name}: {exc} '
+                    f'(allowed {field.minimum:g} to {field.maximum:g} {field.unit})'
+                )
+                self.ui.input_message.setStyleSheet('color: #b0443f;')
+                table.setCurrentCell(row, 2)
+                return
+
+        panel_row = len(uut_encode.INPUT_FIELDS)
+        raw_mask = table.item(panel_row, 2).text().strip().upper().removeprefix('0X').removesuffix('H')
+        try:
+            panel_mask = int(raw_mask, 16)
+            words['271'] = uut_encode.encode_271(
+                panel_mask, self.ui.panel_auto_selected.isChecked()
+            )
+        except ValueError:
+            self.ui.input_message.setText('271₈ · PNL_FLT mask: enter 0000 to FFFF in HEX')
+            self.ui.input_message.setStyleSheet('color: #b0443f;')
+            table.setCurrentCell(panel_row, 2)
+            return
+
+        previous = table.blockSignals(True)
+        for row, field in enumerate(uut_encode.INPUT_FIELDS):
+            table.item(row, 2).setText(normalized[field.label])
+            table.item(row, 4).setText(words[field.label])
+        table.item(panel_row, 2).setText(f'{panel_mask:04X}')
+        table.item(panel_row, 4).setText(words['271'])
+        table.blockSignals(previous)
+        self.sig_change_uut_in_words.emit(words)
+        self.ui.input_message.setText('ARINC inputs applied')
+        self.ui.input_message.setStyleSheet('color: #16805d;')
 
     def send_ofv(self):
         try:

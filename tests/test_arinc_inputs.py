@@ -207,13 +207,16 @@ class ArincInputTests(unittest.TestCase):
         MainWindow.slot_output_word(window, '152', 0x07380156)
 
         self.assertEqual(labels['150'].text, '≈ 0.00 SLFpm · SSM 00')
-        self.assertEqual(labels['152'].text, '995.43 hPa · 14.44 psi')
+        self.assertEqual(labels['152'].text, '995.43 hPa · 14.43 psi')
         self.assertIn('14.438 psi', labels['152'].tooltip)
         self.assertIn('80000116H', labels['150'].tooltip)
         self.assertIn('07380156H', labels['152'].tooltip)
 
         MainWindow.slot_output_word(window, '152', (118561 << 10) | 0x56)
         self.assertEqual(labels['152'].text, '997.86 hPa · 14.47 psi')
+
+        MainWindow.slot_output_word(window, '152', (118584 << 10) | 0x56)
+        self.assertEqual(labels['152'].text, '998.06 hPa · 14.47 psi')
 
     def test_label_150_does_not_print_to_console(self):
         worker = ArincWorker('unused')

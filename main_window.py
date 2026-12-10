@@ -224,7 +224,9 @@ class MainWindow(QtWidgets.QMainWindow):
             # Масштаб 2^-13 psi сопоставлен с показанием CAB PRESS на самом блоке.
             pressure = ArincWorker._decode_bnr(word, lsb_bit=11, resolution=1 / 8192)
             pressure_hpa = pressure['value'] * 68.9475729
-            self.ui.output_labels['152'].setText(f'{pressure_hpa:.2f} hPa')
+            self.ui.output_labels['152'].setText(
+                f'{pressure_hpa:.2f} hPa · {pressure["value"]:.2f} psi'
+            )
             self.ui.output_labels['152'].setToolTip(
                 f'{pressure["value"]:.3f} psi · ARINC word {word:08X}H · SSM {pressure["ssm"]:02b}'
             )

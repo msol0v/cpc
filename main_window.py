@@ -221,10 +221,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ui.output_labels['150'].setText(f'≈ {decoded["value"]:.2f} SLFpm · SSM {decoded["ssm"]:02b}')
             self.ui.output_labels['150'].setToolTip(f'Пробная расшифровка · слово {word:08X}H')
         elif label_octal == '152':
-            pressure = ArincWorker._decode_bnr(word, lsb_bit=11, resolution=1 / 128)
-            self.ui.output_labels['152'].setText(f'{pressure["value"]:.2f} hPa')
+            # Масштаб 2^-13 psi сопоставлен с показанием CAB PRESS на самом блоке.
+            pressure = ArincWorker._decode_bnr(word, lsb_bit=11, resolution=1 / 8192)
+            pressure_hpa = pressure['value'] * 68.9475729
+            self.ui.output_labels['152'].setText(f'{pressure_hpa:.2f} hPa')
             self.ui.output_labels['152'].setToolTip(
-                f'ARINC word {word:08X}H · SSM {pressure["ssm"]:02b}'
+                f'{pressure["value"]:.3f} psi · ARINC word {word:08X}H · SSM {pressure["ssm"]:02b}'
             )
         elif label_octal == '270':
             self.ui.output_labels['270'].setText(f'{(word >> 10) & 0x7FFFF:05X}H · SSM {(word >> 29) & 3:02b}')

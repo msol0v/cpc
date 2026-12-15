@@ -7,7 +7,7 @@ from openpyxl.worksheet.hyperlink import Hyperlink
 import DISC_INFO
 import FAULT_WORDS
 from RS_handler import FaultsBuffer, RsWorker
-from fault_buffer_table import FAULT_BUFFER_HEADERS, fault_buffer_row
+from fault_buffer_table import FAULT_BUFFER_HEADERS, fault_buffer_row, relative_flight_legs
 
 
 DETAIL_HEADERS = ('Buffer', 'Address', 'Field', 'HEX', 'BIT', 'NAME', 'SETTING')
@@ -72,9 +72,11 @@ def build_nvm_workbook(raw_buffs):
 
     header_columns = {name: column for column, name in enumerate(FAULT_BUFFER_HEADERS, start=1)}
     buffer_count = len(raw_buffs) // FaultsBuffer.SIZE
-    for index, offset in enumerate(range(0, len(raw_buffs), FaultsBuffer.SIZE)):
-        buffer = FaultsBuffer(raw_buffs[offset:offset + FaultsBuffer.SIZE])
-        values = fault_buffer_row(index, buffer)
+    buffers = [FaultsBuffer(raw_buffs[offset:offset + FaultsBuffer.SIZE])
+               for offset in range(0, len(raw_buffs), FaultsBuffer.SIZE)]
+    flight_legs = relative_flight_legs(buffers)
+    for index, buffer in enumerate(buffers):
+        values = fault_buffer_row(index, buffer, flight_legs[index])
         address = values[header_columns['Address'] - 1]
         summary.append(values)
         for cell in summary[summary.max_row]:

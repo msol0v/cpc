@@ -15,7 +15,7 @@ import FAULT_WORDS
 import uut_encode
 from RS_handler import FaultsBuffer, RsWorker
 from arinc_handler import ArincWorker
-from fault_buffer_table import FAULT_BUFFER_HEADERS, fault_buffer_row
+from fault_buffer_table import FAULT_BUFFER_HEADERS, fault_buffer_row, relative_flight_legs
 from nvm_export import build_nvm_workbook
 from service_ui import ServiceUi
 
@@ -43,6 +43,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui = ServiceUi()
         self.ui.setup(self)
         self.fault_buffers = []
+        self.flight_legs = []
         self.bite_matrix = None
         self.arinc_last_rx_ms = None
         self.rs_last_rx_ms = None
@@ -466,11 +467,13 @@ class MainWindow(QtWidgets.QMainWindow):
     @pyqtSlot(list)
     def show_fbuffs(self, buffers):
         self.fault_buffers = buffers
+        self.flight_legs = relative_flight_legs(buffers)
         table = self.ui.buffer_table
         table.setRowCount(len(buffers))
         for row, buffer in enumerate(buffers):
             values = (row, f'{RsWorker.FAULT_MEMORY_START + row * FaultsBuffer.SIZE * 2:04X}H',
-                      f'{buffer.fault_code:03d}', fault_name(buffer.fault_code), buffer.flight_leg_counter)
+                      f'{buffer.fault_code:03d}', fault_name(buffer.fault_code),
+                      self.flight_legs[row] if self.flight_legs[row] is not None else '—')
             for column, value in enumerate(values):
                 table.setItem(row, column, QTableWidgetItem(str(value)))
         self.filter_buffers()
@@ -490,7 +493,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.buffer_summary.setText(
             f'Buffer {row} · {RsWorker.FAULT_MEMORY_START + row * FaultsBuffer.SIZE * 2:04X}H\n'
             f'Fault {buffer.fault_code:03d} · {fault_name(buffer.fault_code)}')
-        values = fault_buffer_row(row, buffer)
+        values = fault_buffer_row(row, buffer, self.flight_legs[row])
         table = self.ui.buffer_fields
         table.setRowCount(len(values) - 2)
         for i, (field, value) in enumerate(zip(FAULT_BUFFER_HEADERS[2:], values[2:])):
@@ -532,7 +535,8 @@ class MainWindow(QtWidgets.QMainWindow):
         layout = QVBoxLayout(dialog)
         details = QPlainTextEdit()
         details.setReadOnly(True)
-        lines = [f'{field}: {value}' for field, value in zip(FAULT_BUFFER_HEADERS, fault_buffer_row(row, buffer))]
+        lines = [f'{field}: {value}' for field, value in zip(
+            FAULT_BUFFER_HEADERS, fault_buffer_row(row, buffer, self.flight_legs[row]))]
         for number in (1, 2):
             value = getattr(buffer, f'disc_info{number}')
             lines += ['', f'DISC_INFO{number}: {value:06X}H']

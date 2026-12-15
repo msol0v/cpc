@@ -7,7 +7,7 @@ from FAULT_WORDS import FAULT_NAMES
 FAULT_BUFFER_HEADERS = (
     'Buffer', 'Address', 'Fault Code of failure caused the entry', 'Fault Flag Name',
     'Intermittent counter', 'BBJ_SEL_IN setting of DISC_INFO3',
-    'Flight leg counter', 'Elapsed time counters (s)',
+    'Flight leg (relative)', 'Flight leg counter (raw)', 'Elapsed time counters (s)',
     'DISC_INFO1', 'DISC_INFO2', 'Ambient pressure (hPa)',
     'Cabin pressure (hPa)', 'Ambient pressure rate (SLFpm)',
     'Cabin pressure rate (SLFpm)', 'Cruise flight level (FL)',
@@ -18,7 +18,23 @@ FAULT_BUFFER_HEADERS = (
 )
 
 
-def fault_buffer_row(index, buffer):
+def relative_flight_legs(buffers):
+    """Номера полётов относительно самой новой непустой записи архива."""
+    def has_record(buffer):
+        return buffer.fault_code != 0xFF and any((
+            buffer.fault_code, buffer.flight_leg_counter, buffer.elapsed_time_ticks,
+            buffer.disc_info1, buffer.disc_info2, buffer.fault_matrix,
+        ))
+
+    counters = [buffer.flight_leg_counter for buffer in buffers if has_record(buffer)]
+    if not counters:
+        return [None] * len(buffers)
+    newest = max(counters)
+    return [newest - buffer.flight_leg_counter if has_record(buffer) else None
+            for buffer in buffers]
+
+
+def fault_buffer_row(index, buffer, flight_leg):
     return (
         index,
         f'{RsWorker.FAULT_MEMORY_START + index * FaultsBuffer.SIZE * 2:04X}H',
@@ -26,6 +42,7 @@ def fault_buffer_row(index, buffer):
         FAULT_NAMES[buffer.fault_code] if 0 <= buffer.fault_code < len(FAULT_NAMES) else 'Not listed in BIT fault matrix',
         buffer.intermittent_count,
         int(buffer.bbj_sel_in),
+        flight_leg,
         buffer.flight_leg_counter,
         buffer.elapsed_time_seconds,
         f'{buffer.disc_info1:06X}',

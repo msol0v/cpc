@@ -198,7 +198,27 @@ class FaultBufferAddressTests(unittest.TestCase):
         row = build_nvm_workbook(raw).active
         self.assertEqual(row['E2'].value, 7)
         self.assertEqual(row['F2'].value, 1)
-        self.assertEqual(row['G2'].value, 0x04030201)
+        self.assertEqual(row['G2'].value, 0)
+        self.assertEqual(row['H2'].value, 0x04030201)
+
+    def test_relative_flight_legs_ignore_empty_buffers_and_keep_full_age(self):
+        def record(code, leg):
+            data = bytearray(48)
+            data[0] = code
+            data[2:6] = leg.to_bytes(4, 'little')
+            return [f'{byte:02X}' for byte in data]
+
+        raw = record(255, 0) + record(30, 892) + record(30, 991) + record(15, 1000)
+        raw += ['00'] * 48
+        book = build_nvm_workbook(raw)
+        sheet = book['Fault buffers']
+
+        self.assertIsNone(sheet['G2'].value)
+        self.assertEqual(sheet['G3'].value, 108)
+        self.assertEqual(sheet['H3'].value, 892)
+        self.assertEqual(sheet['G4'].value, 9)
+        self.assertEqual(sheet['G5'].value, 0)
+        self.assertIsNone(sheet['G6'].value)
 
     def test_export_has_separate_decoding_sheets(self):
         raw = bytearray(48)
@@ -215,15 +235,15 @@ class FaultBufferAddressTests(unittest.TestCase):
                          ['Fault buffers', 'DISC_INFO1', 'DISC_INFO2',
                           'Fault words', 'NVM raw'])
         summary = saved['Fault buffers']
-        self.assertEqual(summary['I2'].value, '000080')
+        self.assertEqual(summary['J2'].value, '000080')
         self.assertTrue(all(
             cell.alignment.horizontal == 'center' and cell.alignment.vertical == 'center'
             for cell in summary[2]
         ))
-        self.assertEqual(summary['I2'].hyperlink.location, "'DISC_INFO1'!A2")
-        self.assertEqual(summary['J2'].hyperlink.location, "'DISC_INFO2'!A2")
-        self.assertEqual(summary['R2'].hyperlink.location, "'Fault words'!A2")
-        self.assertEqual(summary['X2'].hyperlink.location, "'Fault words'!A98")
+        self.assertEqual(summary['J2'].hyperlink.location, "'DISC_INFO1'!A2")
+        self.assertEqual(summary['K2'].hyperlink.location, "'DISC_INFO2'!A2")
+        self.assertEqual(summary['S2'].hyperlink.location, "'Fault words'!A2")
+        self.assertEqual(summary['Y2'].hyperlink.location, "'Fault words'!A98")
         self.assertEqual(summary.max_row, 2)
         disc1 = saved['DISC_INFO1']
         self.assertEqual(disc1['F7'].value, 'Flight Mode')

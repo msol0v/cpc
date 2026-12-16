@@ -475,7 +475,7 @@ class ServiceUi:
         self.ofv_bite.addItems(("Clear", "Set"))
         form.addWidget(self.ofv_bite, 1, 1)
         form.addWidget(label("Position (deg)"), 2, 0)
-        self.ofv_position = QLineEdit("50")
+        self.ofv_position = QLineEdit("110")
         form.addWidget(self.ofv_position, 2, 1)
         ol.addLayout(form)
         self.send_ofv = AnimatedButton("Update")

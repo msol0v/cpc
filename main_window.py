@@ -328,7 +328,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.input_message.setText('Default ARINC inputs applied')
         self.ui.input_message.setStyleSheet('color: #16805d;')
         self.sig_change_uut_in_words.emit(words)
-        self.ui.ofv_position.setText('50')
+        self.ui.ofv_position.setText('110')
         self.ui.ofv_state.setCurrentIndex(1)
         self.ui.ofv_bite.setCurrentIndex(0)
         self.send_ofv()

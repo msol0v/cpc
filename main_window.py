@@ -54,6 +54,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.software_identity_timer.setSingleShot(True)
         self.software_identity_timer.setInterval(1000)
         self.software_identity_timer.timeout.connect(self.request_software_identity)
+        self.ofv_startup_timer = QTimer(self)
+        self.ofv_startup_timer.setSingleShot(True)
+        self.ofv_startup_timer.setInterval(300)
+        self.ofv_startup_timer.timeout.connect(self.set_ofv_operational)
+        self._waiting_for_first_p = True
 
         self.ports_path = os.path.join(BASE_DIR, 'ports.json')
         try:
@@ -245,7 +250,20 @@ class MainWindow(QtWidgets.QMainWindow):
     def slot_ofv_reply(self, positions):
         self.rs_last_rx_ms = self.clock.elapsed()
         self.ui.output_labels['ofv'].setText(f'{positions[0]}° commanded')
+        if self._waiting_for_first_p:
+            self._waiting_for_first_p = False
+            self.ofv_startup_timer.start()
         self.refresh_activity()
+
+    def set_ofv_operational(self):
+        self.ui.ofv_state.setCurrentIndex(1)
+        self.send_ofv()
+
+    def reset_ofv_startup(self):
+        self.ofv_startup_timer.stop()
+        self._waiting_for_first_p = True
+        self.ui.ofv_state.setCurrentIndex(0)
+        self.send_ofv()
 
     @pyqtSlot(bytes)
     def slot_rs_packet(self, _packet):
@@ -289,6 +307,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     @pyqtSlot(str)
     def slot_rs_port_opened(self, name):
+        self.reset_ofv_startup()
         if name == self._pending_rs_port:
             self._save_port('rs-422', name)
             self.rs_port_name = name
@@ -304,6 +323,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not rs_on and self.rs_last_rx_ms is not None:
             self.rs_last_rx_ms = None
             self.clear_software_identity()
+            self.reset_ofv_startup()
         self.ui.arinc_activity.setText('●  ARINC 429  ·  RECEIVING' if arinc_on else '○  ARINC 429  ·  NO OUTPUT')
         self.ui.rs_activity.setText('●  RS-422  ·  ACTIVE' if rs_on else '○  RS-422  ·  NO RESPONSE')
         self.ui.arinc_activity.setStyleSheet(f'color: {"#16805d" if arinc_on else "#a45c25"};')
@@ -329,9 +349,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.input_message.setStyleSheet('color: #16805d;')
         self.sig_change_uut_in_words.emit(words)
         self.ui.ofv_position.setText('110')
-        self.ui.ofv_state.setCurrentIndex(0)
         self.ui.ofv_bite.setCurrentIndex(0)
-        self.send_ofv()
+        self.reset_ofv_startup()
 
     def _set_input_row(self, row, label, name, value, unit, word):
         for column, text in enumerate((label, name, value, unit, word)):
@@ -642,6 +661,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def slot_rs_port_closed(self):
         self.clear_software_identity()
         self.rs_last_rx_ms = None
+        self.reset_ofv_startup()
         self.ui.rs_connection.setText(f'○  RS-422  ·  {self.rs_port_name or "not set"} · offline')
         self.ui.rs_connection.setStyleSheet('color: #cbd8e9;')
 

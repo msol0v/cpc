@@ -80,6 +80,31 @@ def decode_disc_info(number: int, value: int):
     return result
 
 
+def decode_arinc_disc_info(number: int, word: int):
+    """Поля текущих слов 057 и 060, без подмены полями буфера RS."""
+    value = (word >> 10) & 0x7FFFF
+    if number == 1:
+        fields = DISC_INFO1_FIELDS[:13] + (
+            (18, 19, 'CPALT SOURCE', None),
+        )
+        rows = []
+        for first, last, name, meanings in fields:
+            bits = str(first) if first == last else f'{first}–{last}'
+            field_value = (value >> (first - 1)) & ((1 << (last - first + 1)) - 1)
+            if meanings:
+                setting = f'{field_value} = {meanings.get(field_value, "undefined")}'
+            elif last == 19:
+                setting = f'{field_value:02b}'
+            else:
+                setting = 'TRUE' if field_value else 'FALSE'
+            rows.append((bits, name, setting))
+        return rows
+    if number == 2:
+        return [(str(bit), 'DISCR2 data bit', str((value >> (bit - 1)) & 1))
+                for bit in range(1, 20)]
+    raise ValueError(f'Unknown ARINC discrete word: {number}')
+
+
 def make_disc_info_table(number: int, value: int, parent=None):
     rows = decode_disc_info(number, value)
     table = QTableWidget(len(rows), 3, parent)

@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from DISC_INFO import decode_disc_info
+from DISC_INFO import decode_arinc_disc_info
 from FAULT_WORDS import FAULT_NAMES
 
 
@@ -261,13 +261,18 @@ class ServiceUi:
         pair.setSpacing(12)
         self.disc_tables = {}
         self.disc_hex = {}
+        self.disc_sources = {}
         for number, tag in ((1, "057"), (2, "060")):
-            panel, pl = card(f"DISC_INFO{number}  ·  label {tag}₈")
+            panel, pl = card(f"Discrete info {number}  ·  label {tag}₈")
+            source = QComboBox()
+            source.addItems(("ARINC 429 · current", "RS-422 · selected fault buffer"))
+            self.disc_sources[number] = source
+            pl.addWidget(source)
             hex_label = label("No output word received", 10, color="#6b7d95")
             self.disc_hex[number] = hex_label
             pl.addWidget(hex_label)
             t = table(("BIT", "FIELD", "VALUE"))
-            fields = decode_disc_info(number, 0)
+            fields = decode_arinc_disc_info(number, 0)
             t.setRowCount(len(fields))
             for row, (bits, name, _setting) in enumerate(fields):
                 for column, value in enumerate((bits, name, "—")):

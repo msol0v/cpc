@@ -437,7 +437,7 @@ class RsWorker(QObject):
     sig_bite_matrix = pyqtSignal(object)
     sig_bite_unavailable = pyqtSignal(str)
     sig_show_fbuffs = pyqtSignal(list)
-    sig_current_fault_pointer = pyqtSignal(int, int, int, int, str)
+    sig_current_fault_pointer = pyqtSignal(int, int, int, str)
     sig_current_fault_buffer = pyqtSignal(int, object, list)
     sig_current_fault_buffer_error = pyqtSignal(str)
     sig_progress_read_buffs = pyqtSignal(int)
@@ -670,35 +670,28 @@ class RsWorker(QObject):
         self._fb_in_progress = True
         try:
             trace = {}
-            pointer_address = self.find_parameter_address(
+            parameter_address = self.find_parameter_address(
                 self.NVM_FAULT_BUFFER_POINTER_OFFSET, priority=20, trace=trace)
-            details = ''
-            if pointer_address & 1:
-                low_reply = self.handler.read_byte(pointer_address, priority=20)
-                high_reply = self.handler.read_byte(pointer_address + 1, priority=20)
-                if low_reply is None or high_reply is None:
-                    raise RuntimeError(f'Нет ответа для байтов указателя {pointer_address:04X}H')
-                buffer_address = int(low_reply, 16) | (int(high_reply, 16) << 8)
-                details = f'Байты {pointer_address:04X}H: {low_reply.upper()} {high_reply.upper()}'
-                bite_entry = self.handler.read_word(
-                    trace['table_base'] + self.NVM_BIT_FAULT_MATRIX_LATCH_OFFSET,
-                    priority=20)
-                if bite_entry is not None:
-                    details += f'; BITE +6H → {bite_entry.upper()}H'
-            else:
-                reply = self.handler.read_word(pointer_address, priority=20)
+            if parameter_address + self.FAULT_BUFFER_SIZE > 0x10000:
+                raise ValueError(f'Недостаточно места для 48 байт от {parameter_address:04X}H')
+
+            raw = []
+            for address in range(parameter_address, parameter_address + self.FAULT_BUFFER_SIZE):
+                reply = self.handler.read_byte(address, priority=20)
                 if reply is None:
-                    raise RuntimeError(f'Нет ответа по адресу указателя {pointer_address:04X}H')
-                buffer_address = int(reply, 16)
+                    raise RuntimeError(f'Нет ответа по адресу {address:04X}H')
+                raw.append(reply.upper())
+
+            details = f'Первые байты: {raw[0]} {raw[1]}'
+            bite_entry = self.handler.read_word(
+                trace['table_base'] + self.NVM_BIT_FAULT_MATRIX_LATCH_OFFSET,
+                priority=20)
+            if bite_entry is not None:
+                details += f'; BITE +6H → {bite_entry.upper()}H'
             self.sig_current_fault_pointer.emit(
-                trace['table_base'], trace['entry_address'], pointer_address,
-                buffer_address, details)
-            if not self.FAULT_MEMORY_START <= buffer_address <= self.FAULT_BUFFER_DATA_END:
-                raise ValueError(f'Адрес {buffer_address:04X}H вне памяти ошибок')
-            if buffer_address & 1:
-                raise ValueError(f'Адрес {buffer_address:04X}H нечётный: по СММ доступны только чётные адреса')
-            raw, _ = self.read_fault_buffer(buffer_address, priority=20)
-            self.sig_current_fault_buffer.emit(buffer_address, FaultsBuffer(raw), raw)
+                trace['table_base'], trace['entry_address'], parameter_address, details)
+            self.sig_current_fault_buffer.emit(
+                parameter_address, FaultsBuffer(raw), raw)
         except Exception as exc:
             self.sig_current_fault_buffer_error.emit(str(exc))
         finally:

@@ -512,17 +512,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.read_current_fb.setEnabled(False)
         self.ui.fb_pointer.setText('Чтение…')
         self.ui.fb_pointer_details.setText('—')
-        self.ui.fb_status.setText('Чтение указателя и буфера…')
+        self.ui.fb_fields.setRowCount(0)
+        self.ui.fb_raw.setText('—')
+        self.ui.fb_status.setText('Чтение 48 байт RAM…')
         self.sig_read_current_fb.emit()
 
-    @pyqtSlot(int, int, int, int, str)
-    def show_current_fb_pointer(self, table_base, entry_address, pointer_address,
-                                buffer_address, details):
-        self.ui.fb_pointer.setText(f'{buffer_address:04X}H')
+    @pyqtSlot(int, int, int, str)
+    def show_current_fb_pointer(self, table_base, entry_address, parameter_address,
+                                details):
+        self.ui.fb_pointer.setText(f'{parameter_address:04X}H')
         self.ui.fb_pointer_details.setText(
             f'2084H → {table_base:04X}H; '
-            f'{entry_address:04X}H → {pointer_address:04X}H; '
-            f'{pointer_address:04X}H → {buffer_address:04X}H'
+            f'{entry_address:04X}H → {parameter_address:04X}H'
             + (f'\n{details}' if details else ''))
 
     @pyqtSlot(int, object, list)
@@ -530,7 +531,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.read_current_fb.setEnabled(True)
         self.ui.fb_pointer.setText(f'{address:04X}H')
         self.ui.fb_status.setText(
-            f'Запись по указателю · код {buffer.fault_code:03d} · {fault_name(buffer.fault_code)}')
+            f'Проверка RAM · код {buffer.fault_code:03d} · {fault_name(buffer.fault_code)}')
         values = fault_buffer_row(0, buffer, None)
         table = self.ui.fb_fields
         table.setRowCount(len(FAULT_BUFFER_HEADERS) - 2)

@@ -32,13 +32,14 @@ class FaultBufferAddressTests(unittest.TestCase):
         self.assertEqual(requests, [])
         self.assertEqual(worker._fb_current_address, 0x1000)
 
-    def test_current_buffer_follows_pointer_from_parameter_table(self):
+    def test_fb_reads_48_bytes_at_parameter_address(self):
         worker = RsWorker()
         words = []
         bytes_read = []
         results = []
         worker.handler.read_word = lambda address, priority=50: (
-            words.append(address) or {0x2084: '299C', 0x29A6: 'C000', 0xC000: '1420'}[address]
+            words.append(address) or {
+                0x2084: '299C', 0x29A6: 'C559', 0x29A2: 'C49A'}[address]
         )
         worker.handler.read_byte = lambda address, priority=50: (
             bytes_read.append(address) or '34'
@@ -48,27 +49,28 @@ class FaultBufferAddressTests(unittest.TestCase):
 
         worker.read_current_fault_buffer()
 
-        self.assertEqual(words, [0x2084, 0x29A6, 0xC000])
-        self.assertEqual(bytes_read, list(range(0x1420, 0x1480, 2)))
-        self.assertEqual(results, [(0x1420, 0x34, ['34'] * 48)])
+        self.assertEqual(words, [0x2084, 0x29A6, 0x29A2])
+        self.assertEqual(bytes_read, list(range(0xC559, 0xC589)))
+        self.assertEqual(results, [(0xC559, 0x34, ['34'] * 48)])
 
-    def test_current_buffer_accepts_even_address_inside_ring(self):
+    def test_fb_shows_first_bytes_and_bite_address(self):
         worker = RsWorker()
         worker.handler.read_word = lambda address, priority=50: {
-            0x2084: '299C', 0x29A6: 'C000', 0xC000: '1422'
+            0x2084: '299C', 0x29A6: 'C559', 0x29A2: 'C49A'
         }[address]
         addresses = []
         worker.handler.read_byte = lambda address, priority=50: (
-            addresses.append(address) or '00')
+            addresses.append(address) or ('13' if address < 0xC55B else '00'))
         pointers = []
         worker.sig_current_fault_pointer.connect(lambda *values: pointers.append(values))
         worker.read_current_fault_buffer()
 
-        self.assertEqual(addresses[0], 0x1422)
+        self.assertEqual(addresses[0], 0xC559)
         self.assertEqual(len(addresses), FaultsBuffer.SIZE)
-        self.assertEqual(pointers, [(0x299C, 0x29A6, 0xC000, 0x1422, '')])
+        self.assertEqual(pointers, [
+            (0x299C, 0x29A6, 0xC559, 'Первые байты: 13 13; BITE +6H → C49AH')])
 
-    def test_current_buffer_reads_odd_ram_parameter_by_bytes(self):
+    def test_fb_uses_odd_parameter_address_without_extra_pointer_read(self):
         worker = RsWorker()
         words = []
         worker.handler.read_word = lambda address, priority=50: (
@@ -77,35 +79,27 @@ class FaultBufferAddressTests(unittest.TestCase):
         }[address])
         bytes_read = []
         worker.handler.read_byte = lambda address, priority=50: (
-            bytes_read.append(address) or {
-            0xC559: '20', 0xC55A: '14'
-        }[address]
-        )
-        worker.read_fault_buffer = lambda address, priority=50: (['00'] * 48, address + 96)
-        pointers = []
-        worker.sig_current_fault_pointer.connect(lambda *values: pointers.append(values))
+            bytes_read.append(address) or '00')
         results = []
         worker.sig_current_fault_buffer.connect(lambda address, *_: results.append(address))
 
         worker.read_current_fault_buffer()
 
         self.assertEqual(words, [0x2084, 0x29A6, 0x29A2])
-        self.assertEqual(bytes_read, [0xC559, 0xC55A])
-        self.assertEqual(results, [0x1420])
-        self.assertEqual(pointers[0][4], 'Байты C559H: 20 14; BITE +6H → C500H')
+        self.assertEqual(bytes_read, list(range(0xC559, 0xC589)))
+        self.assertEqual(results, [0xC559])
 
-    def test_current_buffer_rejects_odd_nvm_address(self):
+    def test_fb_rejects_parameter_address_past_memory_end(self):
         worker = RsWorker()
         worker.handler.read_word = lambda address, priority=50: {
-            0x2084: '299C', 0x29A6: 'C000', 0xC000: '1313'
+            0x2084: '299C', 0x29A6: 'FFF0'
         }[address]
         errors = []
         worker.sig_current_fault_buffer_error.connect(errors.append)
 
         worker.read_current_fault_buffer()
 
-        self.assertEqual(errors, [
-            'Адрес 1313H нечётный: по СММ доступны только чётные адреса'])
+        self.assertEqual(errors, ['Недостаточно места для 48 байт от FFF0H'])
 
     def test_ring_covers_only_42_complete_records(self):
         self.assertEqual(RsWorker.next_fault_memory_address(0x1FBE), 0x1000)

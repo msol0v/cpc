@@ -439,14 +439,14 @@ class ServiceUi:
     def _fb(self, layout):
         self.read_current_fb = AnimatedButton("Read FB")
         self.read_current_fb.setObjectName("primary")
-        self._heading(layout, "FB", "NVM fault buffer at the current pointer",
+        self._heading(layout, "FB", "Experimental read of 48 RAM bytes at the parameter address",
                       (self.read_current_fb,))
-        pointer, pl = card("NVM Fault Buffer Pointer")
+        pointer, pl = card("Parameter address · table offset AH")
         self.fb_pointer = label("Not read", 12, True)
         pl.addWidget(self.fb_pointer)
         self.fb_pointer_details = label("—", 10, color="#6b7d95")
         pl.addWidget(self.fb_pointer_details)
-        self.fb_status = label("Read the pointer and its 48-byte record", 10,
+        self.fb_status = label("Read 48 bytes starting at this address", 10,
                                color="#6b7d95")
         pl.addWidget(self.fb_status)
         layout.addWidget(pointer)

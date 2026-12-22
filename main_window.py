@@ -116,6 +116,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rs_handler.sig_progress_read_buffs.connect(self.slot_read_progress)
         self.rs_handler.sig_show_fbuffs.connect(self.show_fbuffs)
         self.rs_handler.sig_current_fault_buffer.connect(self.show_current_fb)
+        self.rs_handler.sig_current_fault_pointer.connect(self.show_current_fb_pointer)
         self.rs_handler.sig_current_fault_buffer_error.connect(self.show_current_fb_error)
         self.rs_handler.sig_error.connect(self.slot_handler_error)
         self.rs_handler.handler.sig_normal_resp.connect(self.slot_ofv_reply)
@@ -509,8 +510,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def read_current_fb(self):
         self.ui.read_current_fb.setEnabled(False)
+        self.ui.fb_pointer.setText('Чтение…')
+        self.ui.fb_pointer_details.setText('—')
         self.ui.fb_status.setText('Чтение указателя и буфера…')
         self.sig_read_current_fb.emit()
+
+    @pyqtSlot(int, int, int, int)
+    def show_current_fb_pointer(self, table_base, entry_address, pointer_address, buffer_address):
+        self.ui.fb_pointer.setText(f'{buffer_address:04X}H')
+        self.ui.fb_pointer_details.setText(
+            f'2084H → {table_base:04X}H; '
+            f'{entry_address:04X}H → {pointer_address:04X}H; '
+            f'{pointer_address:04X}H → {buffer_address:04X}H')
 
     @pyqtSlot(int, object, list)
     def show_current_fb(self, address, buffer, raw):

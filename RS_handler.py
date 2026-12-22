@@ -437,6 +437,7 @@ class RsWorker(QObject):
     sig_bite_matrix = pyqtSignal(object)
     sig_bite_unavailable = pyqtSignal(str)
     sig_show_fbuffs = pyqtSignal(list)
+    sig_current_fault_pointer = pyqtSignal(int, int, int, int)
     sig_current_fault_buffer = pyqtSignal(int, object, list)
     sig_current_fault_buffer_error = pyqtSignal(str)
     sig_progress_read_buffs = pyqtSignal(int)
@@ -574,7 +575,8 @@ class RsWorker(QObject):
         print(f'SN: {sn}')
         return sn
 
-    def find_parameter_address(self, offset: int, priority: int = 30) -> int:
+    def find_parameter_address(self, offset: int, priority: int = 30,
+                               trace: dict | None = None) -> int:
         """Resolve a parameter address through the table rooted at 0x2084."""
         if not 0 <= offset <= 0xFFFF:
             raise ValueError(f'Invalid parameter-table offset: {offset}')
@@ -588,6 +590,9 @@ class RsWorker(QObject):
 
         table_base = int(table_base_reply, 16)
         pointer_entry_address = table_base + offset
+        if trace is not None:
+            trace['table_base'] = table_base
+            trace['entry_address'] = pointer_entry_address
         if pointer_entry_address > 0xFFFF:
             raise ValueError(
                 f'Parameter-table entry is outside address space: {pointer_entry_address:05X}H'
@@ -602,7 +607,10 @@ class RsWorker(QObject):
                 f'Failed to resolve parameter address at {pointer_entry_address:04X}H'
             )
 
-        return int(parameter_address_reply, 16)
+        parameter_address = int(parameter_address_reply, 16)
+        if trace is not None:
+            trace['parameter_address'] = parameter_address
+        return parameter_address
 
     @pyqtSlot()
     def poll_bite_matrix(self):
@@ -661,15 +669,19 @@ class RsWorker(QObject):
             return
         self._fb_in_progress = True
         try:
+            trace = {}
             pointer_address = self.find_parameter_address(
-                self.NVM_FAULT_BUFFER_POINTER_OFFSET, priority=20)
+                self.NVM_FAULT_BUFFER_POINTER_OFFSET, priority=20, trace=trace)
             reply = self.handler.read_word(pointer_address, priority=20)
             if reply is None:
                 raise RuntimeError(f'Нет ответа по адресу указателя {pointer_address:04X}H')
             buffer_address = int(reply, 16)
-            if (not self.FAULT_MEMORY_START <= buffer_address <= self.FAULT_BUFFER_DATA_END
-                    or (buffer_address - self.FAULT_MEMORY_START) % (self.FAULT_BUFFER_SIZE * 2)):
-                raise ValueError(f'Недопустимый адрес буфера: {buffer_address:04X}H')
+            self.sig_current_fault_pointer.emit(
+                trace['table_base'], trace['entry_address'], pointer_address, buffer_address)
+            if not self.FAULT_MEMORY_START <= buffer_address <= self.FAULT_BUFFER_DATA_END:
+                raise ValueError(f'Адрес {buffer_address:04X}H вне памяти ошибок')
+            if buffer_address & 1:
+                raise ValueError(f'Адрес {buffer_address:04X}H нечётный: по СММ доступны только чётные адреса')
             raw, _ = self.read_fault_buffer(buffer_address, priority=20)
             self.sig_current_fault_buffer.emit(buffer_address, FaultsBuffer(raw), raw)
         except Exception as exc:

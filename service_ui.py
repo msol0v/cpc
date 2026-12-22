@@ -444,6 +444,8 @@ class ServiceUi:
         pointer, pl = card("NVM Fault Buffer Pointer")
         self.fb_pointer = label("Not read", 12, True)
         pl.addWidget(self.fb_pointer)
+        self.fb_pointer_details = label("—", 10, color="#6b7d95")
+        pl.addWidget(self.fb_pointer_details)
         self.fb_status = label("Read the pointer and its 48-byte record", 10,
                                color="#6b7d95")
         pl.addWidget(self.fb_status)

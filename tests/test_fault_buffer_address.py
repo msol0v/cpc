@@ -52,17 +52,34 @@ class FaultBufferAddressTests(unittest.TestCase):
         self.assertEqual(bytes_read, list(range(0x1420, 0x1480, 2)))
         self.assertEqual(results, [(0x1420, 0x34, ['34'] * 48)])
 
-    def test_current_buffer_rejects_pointer_outside_record_starts(self):
+    def test_current_buffer_accepts_even_address_inside_ring(self):
         worker = RsWorker()
         worker.handler.read_word = lambda address, priority=50: {
             0x2084: '299C', 0x29A6: 'C000', 0xC000: '1422'
+        }[address]
+        addresses = []
+        worker.handler.read_byte = lambda address, priority=50: (
+            addresses.append(address) or '00')
+        pointers = []
+        worker.sig_current_fault_pointer.connect(lambda *values: pointers.append(values))
+        worker.read_current_fault_buffer()
+
+        self.assertEqual(addresses[0], 0x1422)
+        self.assertEqual(len(addresses), FaultsBuffer.SIZE)
+        self.assertEqual(pointers, [(0x299C, 0x29A6, 0xC000, 0x1422)])
+
+    def test_current_buffer_rejects_odd_pointer(self):
+        worker = RsWorker()
+        worker.handler.read_word = lambda address, priority=50: {
+            0x2084: '299C', 0x29A6: 'C000', 0xC000: '1313'
         }[address]
         errors = []
         worker.sig_current_fault_buffer_error.connect(errors.append)
 
         worker.read_current_fault_buffer()
 
-        self.assertEqual(errors, ['Недопустимый адрес буфера: 1422H'])
+        self.assertEqual(errors, [
+            'Адрес 1313H нечётный: по СММ доступны только чётные адреса'])
 
     def test_ring_covers_only_42_complete_records(self):
         self.assertEqual(RsWorker.next_fault_memory_address(0x1FBE), 0x1000)

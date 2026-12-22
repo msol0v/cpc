@@ -81,7 +81,7 @@ def decode_disc_info(number: int, value: int):
 
 
 def decode_arinc_disc_info(number: int, word: int):
-    """Поля текущих слов 057 и 060, без подмены полями буфера RS."""
+    """Поля 057 и временная расшифровка 060 по DISC_INFO2."""
     value = (word >> 10) & 0x7FFFF
     if number == 1:
         fields = DISC_INFO1_FIELDS[:13] + (
@@ -100,8 +100,8 @@ def decode_arinc_disc_info(number: int, word: int):
             rows.append((bits, name, setting))
         return rows
     if number == 2:
-        return [(str(bit), 'DISCR2 data bit', str((value >> (bit - 1)) & 1))
-                for bit in range(1, 20)]
+        return [(str(bit), name, 'TRUE' if value & (1 << (bit - 1)) else 'FALSE')
+                for bit, name in DISC_INFO2_FIELDS[:19]]
     raise ValueError(f'Unknown ARINC discrete word: {number}')
 
 

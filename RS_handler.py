@@ -437,6 +437,8 @@ class RsWorker(QObject):
     sig_bite_matrix = pyqtSignal(object)
     sig_bite_unavailable = pyqtSignal(str)
     sig_show_fbuffs = pyqtSignal(list)
+    sig_current_fault_buffer = pyqtSignal(int, object, list)
+    sig_current_fault_buffer_error = pyqtSignal(str)
     sig_progress_read_buffs = pyqtSignal(int)
     sig_error = pyqtSignal(str)
     sig_port_failed = pyqtSignal(str, str)
@@ -651,6 +653,29 @@ class RsWorker(QObject):
             buffer.append(data_byte)
             address = self.next_fault_memory_address(address)
         return buffer, address
+
+    @pyqtSlot()
+    def read_current_fault_buffer(self):
+        if self._fb_in_progress:
+            self.sig_current_fault_buffer_error.emit('Дождитесь окончания чтения NVM')
+            return
+        self._fb_in_progress = True
+        try:
+            pointer_address = self.find_parameter_address(
+                self.NVM_FAULT_BUFFER_POINTER_OFFSET, priority=20)
+            reply = self.handler.read_word(pointer_address, priority=20)
+            if reply is None:
+                raise RuntimeError(f'Нет ответа по адресу указателя {pointer_address:04X}H')
+            buffer_address = int(reply, 16)
+            if (not self.FAULT_MEMORY_START <= buffer_address <= self.FAULT_BUFFER_DATA_END
+                    or (buffer_address - self.FAULT_MEMORY_START) % (self.FAULT_BUFFER_SIZE * 2)):
+                raise ValueError(f'Недопустимый адрес буфера: {buffer_address:04X}H')
+            raw, _ = self.read_fault_buffer(buffer_address, priority=20)
+            self.sig_current_fault_buffer.emit(buffer_address, FaultsBuffer(raw), raw)
+        except Exception as exc:
+            self.sig_current_fault_buffer_error.emit(str(exc))
+        finally:
+            self._fb_in_progress = False
 
     @pyqtSlot()
     def slot_get_consts(self):

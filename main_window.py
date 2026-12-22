@@ -33,6 +33,7 @@ class MainWindow(QtWidgets.QMainWindow):
     sig_change_ofv = pyqtSignal(bool, bool, int)
     sig_r_nvram = pyqtSignal(bool, int)
     sig_read_etc = pyqtSignal()
+    sig_read_current_fb = pyqtSignal()
     sig_read_software_identity = pyqtSignal()
     sig_w_nvram = pyqtSignal(bool, int, int)
     sig_change_uut_in_words = pyqtSignal(dict)
@@ -44,7 +45,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.setup(self)
         self.fault_buffers = []
         self.flight_legs = []
-        self.disc_arinc_words = {}
         self.bite_matrix = None
         self.arinc_last_rx_ms = None
         self.rs_last_rx_ms = None
@@ -101,6 +101,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sig_connect_rs_port.connect(self.rs_handler.slot_connect_port)
         self.sig_r_nvram.connect(self.rs_handler.slot_read)
         self.sig_read_etc.connect(self.rs_handler.slot_read_etc)
+        self.sig_read_current_fb.connect(self.rs_handler.read_current_fault_buffer)
         self.sig_read_software_identity.connect(self.rs_handler.slot_read_software_identity)
         self.sig_w_nvram.connect(self.rs_handler.slot_write)
         self.sig_change_ofv.connect(self.rs_handler.slot_bite_change)
@@ -114,6 +115,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rs_handler.sig_bite_unavailable.connect(self.show_bite_unavailable)
         self.rs_handler.sig_progress_read_buffs.connect(self.slot_read_progress)
         self.rs_handler.sig_show_fbuffs.connect(self.show_fbuffs)
+        self.rs_handler.sig_current_fault_buffer.connect(self.show_current_fb)
+        self.rs_handler.sig_current_fault_buffer_error.connect(self.show_current_fb_error)
         self.rs_handler.sig_error.connect(self.slot_handler_error)
         self.rs_handler.handler.sig_normal_resp.connect(self.slot_ofv_reply)
         self.rs_handler.handler.sig_response_received.connect(self.slot_rs_packet)
@@ -126,12 +129,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.bite_filter.currentIndexChanged.connect(self.filter_bite)
         self.ui.bite_table.currentCellChanged.connect(self.show_bite_detail)
         self.ui.read_buffers.clicked.connect(self.rs_handler.read_fbuffs)
+        self.ui.read_current_fb.clicked.connect(self.read_current_fb)
         self.ui.export_xlsx.clicked.connect(self.save_xlsx)
         self.ui.buffer_search.textChanged.connect(self.filter_buffers)
         self.ui.buffer_table.currentCellChanged.connect(self.show_buffer_detail)
-        for number, source in self.ui.disc_sources.items():
-            source.currentIndexChanged.connect(
-                lambda _index, number=number: self.refresh_disc_table(number))
         self.ui.buffer_table.cellDoubleClicked.connect(self.open_buffer_record)
         self.ui.buffer_fields.cellDoubleClicked.connect(self.open_buffer_field)
         self.ui.open_record.clicked.connect(self.open_selected_record)
@@ -209,26 +210,10 @@ class MainWindow(QtWidgets.QMainWindow):
             f'{word} · bit {row - FAULT_WORDS.WORD_START_CODES[word]}\n'
             'CMM 21-33-21 · BIT Fault Matrix · 14 bytes')
 
-    def refresh_disc_table(self, number):
-        source_is_rs = self.ui.disc_sources[number].currentIndex() == 1
-        if source_is_rs:
-            row = self.ui.buffer_table.currentRow()
-            if 0 <= row < len(self.fault_buffers):
-                value = getattr(self.fault_buffers[row], f'disc_info{number}')
-                rows = DISC_INFO.decode_disc_info(number, value)
-                status = f'RS-422 · buffer {row} · DISC_INFO{number} {value:06X}H'
-            else:
-                rows = DISC_INFO.decode_disc_info(number, 0)
-                status = 'RS-422 · read and select a fault buffer'
-                rows = [(bits, name, '—') for bits, name, _ in rows]
-        else:
-            word = self.disc_arinc_words.get(number)
-            rows = DISC_INFO.decode_arinc_disc_info(number, word or 0)
-            status = (f'ARINC word {word:08X}H · SSM {(word >> 29) & 3:02b}'
-                      if word is not None else 'No output word received')
-            if word is None:
-                rows = [(bits, name, '—') for bits, name, _ in rows]
-        self.ui.disc_hex[number].setText(status)
+    def refresh_disc_table(self, number, word):
+        rows = DISC_INFO.decode_arinc_disc_info(number, word)
+        self.ui.disc_hex[number].setText(
+            f'ARINC word {word:08X}H · SSM {(word >> 29) & 3:02b}')
         table = self.ui.disc_tables[number]
         table.setRowCount(len(rows))
         for row, values in enumerate(rows):
@@ -241,9 +226,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_activity()
         if label_octal in ('057', '060'):
             number = 1 if label_octal == '057' else 2
-            self.disc_arinc_words[number] = word
-            if self.ui.disc_sources[number].currentIndex() == 0:
-                self.refresh_disc_table(number)
+            self.refresh_disc_table(number, word)
         elif label_octal in ('107', '127'):
             decoded = ArincWorker._decode_bnr(word, lsb_bit=13, resolution=1.0)
             self.ui.output_labels[label_octal].setText(f'{decoded["value"]:,.0f} ft · SSM {decoded["ssm"]:02b}')
@@ -523,9 +506,30 @@ class MainWindow(QtWidgets.QMainWindow):
         self.filter_buffers()
         if buffers:
             table.selectRow(0)
-        for number in (1, 2):
-            if self.ui.disc_sources[number].currentIndex() == 1:
-                self.refresh_disc_table(number)
+
+    def read_current_fb(self):
+        self.ui.read_current_fb.setEnabled(False)
+        self.ui.fb_status.setText('Чтение указателя и буфера…')
+        self.sig_read_current_fb.emit()
+
+    @pyqtSlot(int, object, list)
+    def show_current_fb(self, address, buffer, raw):
+        self.ui.read_current_fb.setEnabled(True)
+        self.ui.fb_pointer.setText(f'{address:04X}H')
+        self.ui.fb_status.setText(
+            f'Запись по указателю · код {buffer.fault_code:03d} · {fault_name(buffer.fault_code)}')
+        values = fault_buffer_row(0, buffer, None)
+        table = self.ui.fb_fields
+        table.setRowCount(len(FAULT_BUFFER_HEADERS) - 2)
+        for row, (field, value) in enumerate(zip(FAULT_BUFFER_HEADERS[2:], values[2:])):
+            table.setItem(row, 0, QTableWidgetItem(field))
+            table.setItem(row, 1, QTableWidgetItem(str(value) if value is not None else '—'))
+        self.ui.fb_raw.setText(' '.join(raw))
+
+    @pyqtSlot(str)
+    def show_current_fb_error(self, message):
+        self.ui.read_current_fb.setEnabled(True)
+        self.ui.fb_status.setText(f'Ошибка чтения: {message}')
 
     def filter_buffers(self, *_):
         term = self.ui.buffer_search.text().strip().lower()
@@ -534,9 +538,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ui.buffer_table.setRowHidden(row, bool(term and term not in values.lower()))
 
     def show_buffer_detail(self, row, _column, *_):
-        for number in (1, 2):
-            if self.ui.disc_sources[number].currentIndex() == 1:
-                self.refresh_disc_table(number)
         if not 0 <= row < len(self.fault_buffers):
             return
         buffer = self.fault_buffers[row]

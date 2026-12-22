@@ -156,7 +156,7 @@ class ServiceUi:
         sl.setSpacing(8)
         self.nav = []
         self.stack = QStackedWidget()
-        for index, name in enumerate(("UUT Output", "BITE", "NVM", "UUT Input")):
+        for index, name in enumerate(("UUT Output", "BITE", "NVM", "FB", "UUT Input")):
             button = AnimatedButton(name)
             button.setObjectName("nav")
             button.setProperty("active", "true" if index == 0 else "false")
@@ -193,6 +193,7 @@ class ServiceUi:
         self._add_page(self._overview)
         self._add_page(self._bite)
         self._add_page(self._nvm)
+        self._add_page(self._fb)
         self._add_page(self._bench)
         outer.addWidget(self.stack, 1)
 
@@ -261,13 +262,14 @@ class ServiceUi:
         pair.setSpacing(12)
         self.disc_tables = {}
         self.disc_hex = {}
-        self.disc_sources = {}
         for number, tag in ((1, "057"), (2, "060")):
-            panel, pl = card(f"Discrete info {number}  ·  label {tag}₈")
-            source = QComboBox()
-            source.addItems(("ARINC 429 · current", "RS-422 · selected fault buffer"))
-            self.disc_sources[number] = source
-            pl.addWidget(source)
+            title = f"ARINC discrete info {number}  ·  label {tag}₈"
+            if number == 2:
+                title += "  ·  provisional mapping"
+            panel, pl = card(title)
+            if number == 2:
+                pl.addWidget(label("Bits 1–19 named by NVM DISC_INFO2; mapping unconfirmed",
+                                   9, color="#a45c25"))
             hex_label = label("No output word received", 10, color="#6b7d95")
             self.disc_hex[number] = hex_label
             pl.addWidget(hex_label)
@@ -433,6 +435,28 @@ class ServiceUi:
         wl.addLayout(wr)
         tools.addWidget(write, 1)
         layout.addLayout(tools)
+
+    def _fb(self, layout):
+        self.read_current_fb = AnimatedButton("Read FB")
+        self.read_current_fb.setObjectName("primary")
+        self._heading(layout, "FB", "NVM fault buffer at the current pointer",
+                      (self.read_current_fb,))
+        pointer, pl = card("NVM Fault Buffer Pointer")
+        self.fb_pointer = label("Not read", 12, True)
+        pl.addWidget(self.fb_pointer)
+        self.fb_status = label("Read the pointer and its 48-byte record", 10,
+                               color="#6b7d95")
+        pl.addWidget(self.fb_status)
+        layout.addWidget(pointer)
+        record, rl = card("Buffer contents")
+        self.fb_fields = table(("FIELD", "VALUE"), 0)
+        rl.addWidget(self.fb_fields, 1)
+        layout.addWidget(record, 1)
+        raw_card, raw_layout = card("RAW · 48 bytes")
+        self.fb_raw = label("—", 10)
+        self.fb_raw.setWordWrap(True)
+        raw_layout.addWidget(self.fb_raw)
+        layout.addWidget(raw_card)
 
     def _bench(self, layout):
         self._heading(

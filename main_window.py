@@ -515,13 +515,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ui.fb_status.setText('Чтение указателя и буфера…')
         self.sig_read_current_fb.emit()
 
-    @pyqtSlot(int, int, int, int)
-    def show_current_fb_pointer(self, table_base, entry_address, pointer_address, buffer_address):
+    @pyqtSlot(int, int, int, int, str)
+    def show_current_fb_pointer(self, table_base, entry_address, pointer_address,
+                                buffer_address, details):
         self.ui.fb_pointer.setText(f'{buffer_address:04X}H')
         self.ui.fb_pointer_details.setText(
             f'2084H → {table_base:04X}H; '
             f'{entry_address:04X}H → {pointer_address:04X}H; '
-            f'{pointer_address:04X}H → {buffer_address:04X}H')
+            f'{pointer_address:04X}H → {buffer_address:04X}H'
+            + (f'\n{details}' if details else ''))
 
     @pyqtSlot(int, object, list)
     def show_current_fb(self, address, buffer, raw):

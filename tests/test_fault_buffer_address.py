@@ -66,9 +66,35 @@ class FaultBufferAddressTests(unittest.TestCase):
 
         self.assertEqual(addresses[0], 0x1422)
         self.assertEqual(len(addresses), FaultsBuffer.SIZE)
-        self.assertEqual(pointers, [(0x299C, 0x29A6, 0xC000, 0x1422)])
+        self.assertEqual(pointers, [(0x299C, 0x29A6, 0xC000, 0x1422, '')])
 
-    def test_current_buffer_rejects_odd_pointer(self):
+    def test_current_buffer_reads_odd_ram_parameter_by_bytes(self):
+        worker = RsWorker()
+        words = []
+        worker.handler.read_word = lambda address, priority=50: (
+            words.append(address) or {
+            0x2084: '299C', 0x29A6: 'C559', 0x29A2: 'C500'
+        }[address])
+        bytes_read = []
+        worker.handler.read_byte = lambda address, priority=50: (
+            bytes_read.append(address) or {
+            0xC559: '20', 0xC55A: '14'
+        }[address]
+        )
+        worker.read_fault_buffer = lambda address, priority=50: (['00'] * 48, address + 96)
+        pointers = []
+        worker.sig_current_fault_pointer.connect(lambda *values: pointers.append(values))
+        results = []
+        worker.sig_current_fault_buffer.connect(lambda address, *_: results.append(address))
+
+        worker.read_current_fault_buffer()
+
+        self.assertEqual(words, [0x2084, 0x29A6, 0x29A2])
+        self.assertEqual(bytes_read, [0xC559, 0xC55A])
+        self.assertEqual(results, [0x1420])
+        self.assertEqual(pointers[0][4], 'Байты C559H: 20 14; BITE +6H → C500H')
+
+    def test_current_buffer_rejects_odd_nvm_address(self):
         worker = RsWorker()
         worker.handler.read_word = lambda address, priority=50: {
             0x2084: '299C', 0x29A6: 'C000', 0xC000: '1313'

@@ -437,7 +437,7 @@ class RsWorker(QObject):
     sig_bite_matrix = pyqtSignal(object)
     sig_bite_unavailable = pyqtSignal(str)
     sig_show_fbuffs = pyqtSignal(list)
-    sig_current_fault_pointer = pyqtSignal(int, int, int, int)
+    sig_current_fault_pointer = pyqtSignal(int, int, int, int, str)
     sig_current_fault_buffer = pyqtSignal(int, object, list)
     sig_current_fault_buffer_error = pyqtSignal(str)
     sig_progress_read_buffs = pyqtSignal(int)
@@ -672,12 +672,27 @@ class RsWorker(QObject):
             trace = {}
             pointer_address = self.find_parameter_address(
                 self.NVM_FAULT_BUFFER_POINTER_OFFSET, priority=20, trace=trace)
-            reply = self.handler.read_word(pointer_address, priority=20)
-            if reply is None:
-                raise RuntimeError(f'Нет ответа по адресу указателя {pointer_address:04X}H')
-            buffer_address = int(reply, 16)
+            details = ''
+            if pointer_address & 1:
+                low_reply = self.handler.read_byte(pointer_address, priority=20)
+                high_reply = self.handler.read_byte(pointer_address + 1, priority=20)
+                if low_reply is None or high_reply is None:
+                    raise RuntimeError(f'Нет ответа для байтов указателя {pointer_address:04X}H')
+                buffer_address = int(low_reply, 16) | (int(high_reply, 16) << 8)
+                details = f'Байты {pointer_address:04X}H: {low_reply.upper()} {high_reply.upper()}'
+                bite_entry = self.handler.read_word(
+                    trace['table_base'] + self.NVM_BIT_FAULT_MATRIX_LATCH_OFFSET,
+                    priority=20)
+                if bite_entry is not None:
+                    details += f'; BITE +6H → {bite_entry.upper()}H'
+            else:
+                reply = self.handler.read_word(pointer_address, priority=20)
+                if reply is None:
+                    raise RuntimeError(f'Нет ответа по адресу указателя {pointer_address:04X}H')
+                buffer_address = int(reply, 16)
             self.sig_current_fault_pointer.emit(
-                trace['table_base'], trace['entry_address'], pointer_address, buffer_address)
+                trace['table_base'], trace['entry_address'], pointer_address,
+                buffer_address, details)
             if not self.FAULT_MEMORY_START <= buffer_address <= self.FAULT_BUFFER_DATA_END:
                 raise ValueError(f'Адрес {buffer_address:04X}H вне памяти ошибок')
             if buffer_address & 1:
